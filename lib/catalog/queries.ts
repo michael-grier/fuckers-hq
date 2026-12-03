@@ -17,13 +17,15 @@ import {
   resolveCatalogTaxonomy,
 } from "./search-params";
 
+/**
+ * The storefront's view of a variant. Product pages pass it to client components, so it is
+ * serialized into public pages: keep internal fields such as SKUs and raw on-hand or reserved
+ * counts out, and expose only the sellable quantity.
+ */
 export type CatalogVariant = {
   id: string;
   name: string;
-  sku: string;
   priceCents: number;
-  inventoryQty: number;
-  reservedQty: number;
   availableQty: number;
 };
 
@@ -86,7 +88,9 @@ function toCatalogProduct(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     variants: row.variants.map((variant) => ({
-      ...variant,
+      id: variant.id,
+      name: variant.name,
+      priceCents: variant.priceCents,
       availableQty: variant.inventoryQty - variant.reservedQty,
     })),
     images: row.images.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id)),

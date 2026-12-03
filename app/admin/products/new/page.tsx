@@ -3,9 +3,14 @@ import Link from "next/link";
 
 import { ProductComposer } from "@/components/admin/product-composer";
 import { Button } from "@/components/ui/button";
+import { requireAdmin } from "@/lib/auth/require-admin";
 import { isR2Configured } from "@/lib/r2";
 
-export default function NewAdminProductPage() {
+export default async function NewAdminProductPage() {
+  // The admin layout checks too, but a layout does not re-run on every navigation, so each admin
+  // page authorizes itself. Every other admin page does this through its lib/admin/queries call.
+  await requireAdmin();
+
   return (
     <div className="space-y-6">
       <div className="space-y-3">

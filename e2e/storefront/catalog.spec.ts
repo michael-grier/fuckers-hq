@@ -142,6 +142,17 @@ test.describe("product page @smoke", () => {
     await expect(increase).toBeDisabled();
   });
 
+  test("keeps SKUs and raw stock counts out of the served page", async ({ page }) => {
+    const response = await page.request.get("/products/street-deck-825");
+    const html = await response.text();
+
+    expect(response.ok()).toBe(true);
+    expect(html).toContain("availableQty");
+    expect(html).not.toContain("DECK-STREET-825");
+    expect(html).not.toContain("inventoryQty");
+    expect(html).not.toContain("reservedQty");
+  });
+
   test("shows the count only for the selected low-stock variant", async ({ page }) => {
     await page.goto("/products/canvas-coach-jacket");
     await expect(page.getByText("Only 3 left")).not.toBeVisible();
