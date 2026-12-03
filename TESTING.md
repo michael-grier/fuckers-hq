@@ -171,7 +171,13 @@ production actions; coordinate deployment and dashboard changes through [OPERATI
 - Exercise an out-of-area delivery through a real supplemental shipping payment. Verify the
   original order totals stay immutable, the supplemental payment and address are recorded
   separately, and fulfillment uses the paid shipping address. Expire and replace a link, then
-  verify refunding its payment blocks fulfillment for operator review.
+  verify refunding its payment blocks fulfillment for operator review. In an isolated test
+  deployment, let the first link expire, pay the replacement so the order converts, then post a
+  signed paid event for the expired generation as a late duplicate. Refund the replacement and post
+  a signed won-dispute event for the duplicate. The order must keep showing Shipping payment issue
+  with no Mark as shipped action. Stripe cannot pay an expired Session and the deterministic suite
+  has no dispute event builder, so `tests/delivery-review-postgres.test.ts` covers this sequence
+  against the real repositories.
 - Test direct image upload and deletion against a dedicated non-production R2 bucket. Run the
   orphaned-image job there and verify referenced objects remain while eligible orphans disappear.
 - On a Vercel deployment, start a normal checkout from the cart, then send

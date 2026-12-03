@@ -14,6 +14,7 @@ import type {
   DeliveryReviewRepository,
   ShippingPaymentEventWriter,
 } from "@/lib/orders/delivery-review";
+import type { OrderFulfillmentRepository } from "@/lib/orders/order-fulfillment";
 import type { PaymentLifecycleWriter } from "@/lib/orders/payment-lifecycle";
 
 const testDatabaseUrl = process.env.RESERVATION_TEST_DATABASE_URL;
@@ -53,6 +54,8 @@ describe.skipIf(!unpooledTestDatabaseUrl)("delivery review with real Postgres", 
   let deliveryReview: DeliveryReviewRepository;
   let shippingPayments: ShippingPaymentEventWriter;
   let payments: PaymentLifecycleWriter;
+  let adminOrders: OrderFulfillmentRepository;
+  let realDbClient: typeof import("@/lib/db/client");
 
   beforeAll(async () => {
     if (!unpooledTestDatabaseUrl) {
@@ -83,6 +86,13 @@ describe.skipIf(!unpooledTestDatabaseUrl)("delivery review with real Postgres", 
     deliveryReview = createDeliveryReviewRepository(database);
     shippingPayments = createShippingPaymentRepository(database);
     payments = createPaymentLifecycleRepository(database);
+
+    // The admin repository resolves its connection through getDb(). As in
+    // admin-fulfillment-postgres.test.ts, the real module is captured first and restored in
+    // afterAll, because module mocks are process-wide across test files.
+    realDbClient = { ...(await import("@/lib/db/client")) };
+    mock.module("@/lib/db/client", () => ({ getDb: () => database }));
+    ({ adminOrderRepository: adminOrders } = await import("@/lib/orders/admin-order-repository"));
   });
 
   beforeEach(async () => {
@@ -139,6 +149,7 @@ describe.skipIf(!unpooledTestDatabaseUrl)("delivery review with real Postgres", 
       return;
     }
 
+    mock.module("@/lib/db/client", () => ({ ...realDbClient }));
     await adminClient.unsafe(`drop schema if exists "${schemaName}" cascade`);
     await client.end({ timeout: 5 });
     await adminClient.end({ timeout: 5 });
@@ -461,6 +472,38 @@ describe.skipIf(!unpooledTestDatabaseUrl)("delivery review with real Postgres", 
       fulfillmentMethod: "shipping",
       deliveryReviewStatus: "shipping_payment_exception",
     });
+  });
+
+  test("the ship action rechecks a converted order's supplemental payment", async () => {
+    const request = await prepareLinkedRequest();
+    await shippingPayments.recordPaidShippingPayment(
+      paidShippingPayment(request.id, request.generation, "ship"),
+    );
+    await database
+      .update(orders)
+      .set({ shippingActualCostCents: 1_250, packedWeightGrams: 780 })
+      .where(eq(orders.id, orderId));
+    // Webhooks handled before the writer fix could leave a refunded conversion marked received.
+    await database
+      .update(orderShippingPaymentRequests)
+      .set({ refundStatus: "full", refundedCents: 2100 })
+      .where(eq(orderShippingPaymentRequests.id, request.id));
+    expect(await findOrder()).toMatchObject({
+      deliveryReviewStatus: "shipping_payment_received",
+    });
+    const shippedAt = new Date("2026-09-02T12:00:00.000Z");
+
+    await expect(
+      adminOrders.applyFulfillmentTransition(orderId, "ship", shippedAt, null),
+    ).resolves.toBe(false);
+
+    await database
+      .update(orderShippingPaymentRequests)
+      .set({ refundStatus: "none", refundedCents: 0 })
+      .where(eq(orderShippingPaymentRequests.id, request.id));
+    await expect(
+      adminOrders.applyFulfillmentTransition(orderId, "ship", shippedAt, null),
+    ).resolves.toBe(true);
   });
 
   async function prepareLinkedRequest(suffix = "1") {
