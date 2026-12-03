@@ -31,6 +31,10 @@ jobs:
     # production with the deploy secrets. Only main may migrate; skipping this job also skips
     # the dependent deploy job.
     if: github.ref == 'refs/heads/main'
+    # The `if` above lives in the workflow file being run, so a pushed branch could edit it away.
+    # The Production environment's own branch rule (main only) is what keeps its secrets from
+    # every other ref.
+    environment: Production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -95,6 +99,7 @@ jobs:
   deploy:
     name: Deploy to Vercel
     needs: migrate
+    environment: Production
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -117,7 +122,9 @@ jobs:
           if [[ "$FORCE_NO_BUILD_CACHE" == "true" ]]; then
             deploy_args+=(--force)
           fi
-          bun x vercel@58 "${deploy_args[@]}"
+          # An exact version: a floating range would run whatever release npm serves next with
+          # the deploy token in its environment.
+          bun x vercel@58.11.0 "${deploy_args[@]}"
         env:
           FORCE_NO_BUILD_CACHE: ${{ inputs.force_no_build_cache }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}

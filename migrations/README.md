@@ -30,15 +30,18 @@ migration leaves the previous application running against the new schema.
 
 ### Configuration
 
-Keep these values in GitHub Actions secrets:
+Keep the production values as secrets of the `Production` GitHub Environment, whose deployment
+branch rule allows only `main`. Repository-level secrets are readable by a workflow on any pushed
+branch, so none of the production values belong there. `DEV_DATABASE_URL` stays a repository
+secret.
 
-| Secret | Purpose |
-| --- | --- |
-| `PRODUCTION_DATABASE_URL` | Direct connection to the production Neon database |
-| `DEV_DATABASE_URL` | Connection to the shared dev database |
-| `VERCEL_TOKEN` | Deploy token |
-| `VERCEL_ORG_ID` | Vercel team ID |
-| `VERCEL_PROJECT_ID` | Vercel project ID |
+| Secret | Scope | Purpose |
+| --- | --- | --- |
+| `PRODUCTION_DATABASE_URL` | `Production` environment | Direct connection to the production Neon database |
+| `VERCEL_TOKEN` | `Production` environment | Deploy token |
+| `VERCEL_ORG_ID` | `Production` environment | Vercel team ID |
+| `VERCEL_PROJECT_ID` | `Production` environment | Vercel project ID |
+| `DEV_DATABASE_URL` | Repository | Connection to the shared dev database |
 
 Set the repository variable `PRODUCTION_NEON_ENDPOINT_ID` and the same Production-only value in
 Vercel. The guard compares the non-secret endpoint ID after removing Neon's pooling suffix.
