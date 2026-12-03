@@ -474,6 +474,65 @@ describe.skipIf(!unpooledTestDatabaseUrl)("delivery review with real Postgres", 
     });
   });
 
+  test("an older duplicate blocks shipping until fully refunded", async () => {
+    const first = await prepareLinkedRequest();
+    await shippingPayments.closeShippingPayment(
+      { requestId: first.id, generation: first.generation, stripeSessionId: "cs_test_shipping_1" },
+      "expired",
+    );
+    const second = await prepareLinkedRequest("2");
+    await shippingPayments.recordPaidShippingPayment({
+      ...paidShippingPayment(second.id, second.generation, "converting"),
+      stripeSessionId: "cs_test_shipping_2",
+    });
+    await shippingPayments.recordPaidShippingPayment(
+      paidShippingPayment(first.id, first.generation, "late"),
+    );
+    await database
+      .update(orders)
+      .set({ shippingActualCostCents: 1_250, packedWeightGrams: 780 })
+      .where(eq(orders.id, orderId));
+    const shippedAt = new Date("2026-09-02T12:00:00.000Z");
+
+    // A healthy converting payment alone must not clear the duplicate's exception.
+    await payments.recordPaymentLifecycleUpdate({
+      stripeEventId: "evt_converting_dispute_won",
+      stripePaymentIntentId: "pi_test_shipping_converting",
+      kind: "dispute",
+      refundedCents: null,
+      currency: null,
+      disputeStatus: "won",
+      occurredAt: new Date("2026-09-01T12:30:00.000Z"),
+    });
+    expect(await findOrder()).toMatchObject({
+      deliveryReviewStatus: "shipping_payment_exception",
+    });
+    // Nor may a status the old writer left as received ship while the duplicate stands.
+    await database
+      .update(orders)
+      .set({ deliveryReviewStatus: "shipping_payment_received" })
+      .where(eq(orders.id, orderId));
+    await expect(
+      adminOrders.applyFulfillmentTransition(orderId, "ship", shippedAt, null),
+    ).resolves.toBe(false);
+
+    await payments.recordPaymentLifecycleUpdate({
+      stripeEventId: "evt_late_refund",
+      stripePaymentIntentId: "pi_test_shipping_late",
+      kind: "refund",
+      refundedCents: 2100,
+      currency: "cad",
+      disputeStatus: null,
+      occurredAt: new Date("2026-09-01T12:40:00.000Z"),
+    });
+    expect(await findOrder()).toMatchObject({
+      deliveryReviewStatus: "shipping_payment_received",
+    });
+    await expect(
+      adminOrders.applyFulfillmentTransition(orderId, "ship", shippedAt, null),
+    ).resolves.toBe(true);
+  });
+
   test("the ship action rechecks a converted order's supplemental payment", async () => {
     const request = await prepareLinkedRequest();
     await shippingPayments.recordPaidShippingPayment(
