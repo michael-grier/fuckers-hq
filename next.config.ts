@@ -1,4 +1,5 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
+import { withBotId } from "botid/next/config";
 import type { NextConfig } from "next";
 
 import { sentryEnvironment } from "./lib/observability/sentry-options";
@@ -68,7 +69,8 @@ const nextConfig: NextConfig = {
 
 const sentryDeployEnvironment = sentryEnvironment(process.env.VERCEL_ENV);
 
-export default withSentryConfig(nextConfig, {
+// BotID serves its challenge script through same-origin rewrites, which `withBotId` adds.
+export default withSentryConfig(withBotId(nextConfig), {
   silent: !process.env.CI,
   sourcemaps: {
     disable: !process.env.SENTRY_AUTH_TOKEN,

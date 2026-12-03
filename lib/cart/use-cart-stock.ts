@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-import { cartStockResponseSchema } from "./stock";
+import { type CartStockResponse, cartStockResponseSchema } from "./stock";
 
 /** Rechecks saved cart lines on mount and when the shopper returns to the tab. */
 export function useCartStock(variantId: string) {
-  const [availableQty, setAvailableQty] = useState<number | null>(null);
+  const [stock, setStock] = useState<CartStockResponse | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -21,9 +21,9 @@ export function useCartStock(variantId: string) {
           signal,
         });
         if (!response.ok) throw new Error("Stock lookup failed");
-        const stock = cartStockResponseSchema.parse(await response.json());
+        const nextStock = cartStockResponseSchema.parse(await response.json());
         if (!signal.aborted) {
-          setAvailableQty(stock.availableQty);
+          setStock(nextStock);
           setFailed(false);
         }
       } catch {
@@ -38,5 +38,5 @@ export function useCartStock(variantId: string) {
     };
   }, [variantId]);
 
-  return { availableQty, failed };
+  return { availableQty: stock?.availableQty ?? null, lineLimit: stock?.lineLimit ?? null, failed };
 }

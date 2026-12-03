@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 
+import { getLineQuantityLimit, MAX_PARCEL_UNITS_PER_CHECKOUT } from "@/lib/cart/constants";
 import type { ShippingProfile } from "@/lib/catalog/shipping-profiles";
 import type { PendingCheckoutLineSnapshot } from "@/lib/db/schema";
 import type { CartLine } from "@/lib/validators/cart";
@@ -41,12 +42,36 @@ export function resolveCheckoutLines(
 ): ResolvedCheckoutLine[] {
   const combinedLines = combineCartLines(cartLines);
   const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
+  let parcelUnits = 0;
 
   return combinedLines.map((line) => {
     const variant = variantsById.get(line.variantId);
 
     if (variant?.productStatus !== "active") {
       throw new CheckoutError("One or more items are no longer available.", 404);
+    }
+
+    // Every checkout holds its stock until it is paid or expires, so these limits are what stop
+    // one unpaid session from emptying a drop. They run before availability so the message
+    // names the limit rather than the stock level.
+    const lineLimit = getLineQuantityLimit(variant.shippingProfile);
+
+    if (line.quantity > lineLimit) {
+      throw new CheckoutError(
+        `${variant.productName} (${variant.variantName}) is limited to ${lineLimit} per order.`,
+        400,
+      );
+    }
+
+    if (variant.shippingProfile !== "flat") {
+      parcelUnits += line.quantity;
+
+      if (parcelUnits > MAX_PARCEL_UNITS_PER_CHECKOUT) {
+        throw new CheckoutError(
+          `Orders are limited to ${MAX_PARCEL_UNITS_PER_CHECKOUT} decks, apparel, and parts. Contact us for larger orders.`,
+          400,
+        );
+      }
     }
 
     const availableQty = getAvailableInventoryQty(variant);

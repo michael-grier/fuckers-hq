@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { initBotId } from "botid/client/core";
 import { isSentryEnabled } from "@/lib/observability/sentry-enabled";
 import {
   scrubSentryEvent,
@@ -16,5 +17,9 @@ Sentry.init({
   beforeSend: scrubSentryEvent,
   tracesSampleRate: 0,
 });
+
+// Attaches BotID's challenge headers to checkout requests. The route rejects requests BotID
+// classifies as bots, because each checkout holds stock until it is paid or expires.
+initBotId({ protect: [{ path: "/api/checkout", method: "POST" }] });
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

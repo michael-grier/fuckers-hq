@@ -1,6 +1,8 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { getLineQuantityLimit, MAX_CART_LINE_QUANTITY } from "@/lib/cart/constants";
+import type { CartStockResponse } from "@/lib/cart/stock";
 import { getDb } from "@/lib/db/client";
 import { products, productVariants } from "@/lib/db/schema";
 
@@ -17,13 +19,18 @@ export async function GET(request: Request): Promise<Response> {
     .select({
       inventoryQty: productVariants.inventoryQty,
       reservedQty: productVariants.reservedQty,
+      shippingProfile: products.shippingProfile,
     })
     .from(productVariants)
     .innerJoin(products, eq(products.id, productVariants.productId))
     .where(and(eq(productVariants.id, variantId.data), eq(products.status, "active")));
 
-  return Response.json(
-    { availableQty: variant ? Math.max(0, variant.inventoryQty - variant.reservedQty) : 0 },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  const stock: CartStockResponse = variant
+    ? {
+        availableQty: Math.max(0, variant.inventoryQty - variant.reservedQty),
+        lineLimit: getLineQuantityLimit(variant.shippingProfile),
+      }
+    : { availableQty: 0, lineLimit: MAX_CART_LINE_QUANTITY };
+
+  return Response.json(stock, { headers: { "Cache-Control": "no-store" } });
 }
