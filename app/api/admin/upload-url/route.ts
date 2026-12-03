@@ -42,6 +42,7 @@ export async function POST(request: Request) {
     const uploadUrl = await createProductImageUploadUrl({
       objectKey,
       contentType: parsed.data.contentType,
+      size: parsed.data.size,
     });
 
     return NextResponse.json(

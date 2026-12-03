@@ -51,9 +51,15 @@ export function getProductImagePublicUrl(objectKey: string): string {
   return buildR2PublicUrl(requireEnv("R2_PUBLIC_URL"), objectKey);
 }
 
+/**
+ * Presigns one browser PUT for an image the admin endpoint already validated. The SDK leaves
+ * `Content-Type` and `Content-Length` out of the signature by default, which would let the URL
+ * store any type or size in the public bucket, so both are signed and R2 rejects a mismatch.
+ */
 export async function createProductImageUploadUrl(input: {
   objectKey: string;
   contentType: ProductImageContentType;
+  size: number;
 }): Promise<string> {
   return getSignedUrl(
     getR2Client(),
@@ -61,8 +67,12 @@ export async function createProductImageUploadUrl(input: {
       Bucket: getBucket(),
       Key: input.objectKey,
       ContentType: input.contentType,
+      ContentLength: input.size,
     }),
-    { expiresIn: uploadUrlLifetimeSeconds },
+    {
+      expiresIn: uploadUrlLifetimeSeconds,
+      signableHeaders: new Set(["content-type", "content-length"]),
+    },
   );
 }
 
