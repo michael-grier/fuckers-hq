@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { checkBotId } from "botid/server";
 
+import { botProtectionEnabled, readBotVerdict } from "@/lib/checkout/bot-protection";
 import { createHostedCheckout } from "@/lib/checkout/create-hosted-checkout";
 import { resolveDeliveryArea } from "@/lib/checkout/delivery";
 import { toCheckoutErrorResponse } from "@/lib/checkout/error-response";
@@ -17,20 +18,19 @@ export const runtime = "nodejs";
 const maxCheckoutRequestBytes = 16 * 1024;
 
 /**
- * Asks Vercel BotID whether this checkout came from a bot. Off Vercel (local dev, CI's `next start`)
- * BotID has no OIDC token to call its service, so the check is skipped there.
+ * Asks Vercel BotID whether this checkout came from a bot, on Vercel deployments only.
  *
  * A BotID failure lets the request through: the Vercel Firewall rate limit and the per-checkout
  * quantity caps still apply, and refusing every sale during an outage would cost the shop more
  * than a missed bot. The failure is reported so a misconfiguration does not go unnoticed.
  */
 async function isBotRequest(): Promise<boolean> {
-  try {
-    const { isBot } = await checkBotId({
-      developmentOptions: { isDevelopment: !process.env.VERCEL, bypass: "HUMAN" },
-    });
+  if (!botProtectionEnabled) {
+    return false;
+  }
 
-    return isBot;
+  try {
+    return readBotVerdict(await checkBotId());
   } catch (error) {
     captureServerException(error, {
       area: "checkout",

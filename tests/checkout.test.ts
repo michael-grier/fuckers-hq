@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type Stripe from "stripe";
 
+import { readBotVerdict } from "@/lib/checkout/bot-protection";
 import { isCompletedPaidCheckout } from "@/lib/checkout/completion";
 import {
   buildStripeSessionParams,
@@ -93,6 +94,14 @@ describe("checkout completion", () => {
     ).toBe(true);
     expect(isCompletedPaidCheckout({ status: "open", payment_status: "paid" })).toBe(false);
     expect(isCompletedPaidCheckout({ status: "complete", payment_status: "unpaid" })).toBe(false);
+  });
+});
+
+describe("checkout bot verdict", () => {
+  test("treats a missing BotID verdict as a failure, not a pass", () => {
+    expect(readBotVerdict({ isBot: true })).toBe(true);
+    expect(readBotVerdict({ isBot: false })).toBe(false);
+    expect(() => readBotVerdict({ isBot: undefined })).toThrow("BotID returned no verdict.");
   });
 });
 
