@@ -1,6 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import {
+  BunClient,
+  createTransport,
+  defaultStackParser,
+  linkedErrorsIntegration,
+  Scope,
+} from "@sentry/bun";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+
 import { isSentryEnabled } from "@/lib/observability/sentry-enabled";
-import { sentryDataCollection, sentryEnvironment } from "@/lib/observability/sentry-options";
+import {
+  scrubSentryEvent,
+  sentryDataCollection,
+  sentryEnvironment,
+} from "@/lib/observability/sentry-options";
 import {
   getServerExceptionTags,
   normalizeServerException,
@@ -68,6 +81,49 @@ describe("sentry data collection", () => {
       httpBodies: [],
       databaseQueryData: false,
     });
+  });
+});
+
+describe("sentry event scrubbing", () => {
+  test("a failed order insert reaches Sentry without the customer's email or address", async () => {
+    const envelopes: string[] = [];
+    const client = new BunClient({
+      dsn: "https://public@o0.ingest.sentry.io/0",
+      stackParser: defaultStackParser,
+      integrations: [linkedErrorsIntegration()],
+      beforeSend: scrubSentryEvent,
+      transport: (options) =>
+        createTransport(options, async (request) => {
+          envelopes.push(
+            typeof request.body === "string"
+              ? request.body
+              : new TextDecoder().decode(request.body),
+          );
+          return {};
+        }),
+    });
+    const scope = new Scope();
+    scope.setClient(client);
+    client.init();
+
+    const error = new DrizzleQueryError(
+      'insert into "orders" ("email", "shipping_address") values ($1, $2)',
+      ["jane.doe@example.com", '{"line1":"123 Main St"}'],
+      new Error("Customer jane.doe@example.com could not be saved."),
+    );
+    // Next.js logs the error before Sentry captures it, so it also arrives as a console breadcrumb.
+    scope.addBreadcrumb({
+      category: "console",
+      message: error.message,
+      data: { arguments: [error], logger: "console" },
+    });
+    scope.captureException(error);
+    await client.flush(1_000);
+
+    const sent = envelopes.join("\n");
+    expect(sent).toContain("Failed query: insert into");
+    expect(sent).not.toContain("jane.doe@example.com");
+    expect(sent).not.toContain("123 Main St");
   });
 });
 
