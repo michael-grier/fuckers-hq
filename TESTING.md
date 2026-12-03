@@ -174,6 +174,11 @@ production actions; coordinate deployment and dashboard changes through [OPERATI
   verify refunding its payment blocks fulfillment for operator review.
 - Test direct image upload and deletion against a dedicated non-production R2 bucket. Run the
   orphaned-image job there and verify referenced objects remain while eligible orphans disappear.
+- On a Vercel deployment, start a normal checkout from the cart, then send
+  `curl -X POST <deployment>/api/checkout -H 'Content-Type: application/json' -d '{}'` from a
+  terminal. Expect the browser checkout to reach Stripe and the bare request to get `403`, because
+  it carries no BotID challenge headers. Off Vercel, the BotID check is skipped by design, so the
+  deterministic suite cannot exercise it.
 - Verify deployed webhook subscriptions, cron authorization, WAF behavior, source-map upload,
   and sanitized Sentry reporting using the operations checklist. Sandbox payments cannot prove
   production Stripe receipt-email settings.

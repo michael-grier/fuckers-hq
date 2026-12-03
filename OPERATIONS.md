@@ -117,6 +117,14 @@ Start each rule in log-only mode during final QA, confirm normal checkout and ba
 do not approach the threshold, and then switch the action to rate limit with a `429` response. Do
 not apply these rules to the Stripe webhook route; signature verification is its trust boundary,
 and Stripe must be able to retry delivery.
+
+`POST /api/checkout` also requires a Vercel BotID verdict, because every checkout holds stock
+until it is paid or expires. BotID calls Vercel's service with the deployment's OIDC token, so
+keep **Secure backend access with OIDC federation** enabled in the project settings. If the check
+fails, checkout stays open and Sentry records `checkout.bot-check`. Treat that event as a
+misconfiguration to fix, not as noise. The per-checkout caps in `lib/cart/constants.ts` and the
+35-minute hold are the remaining bounds while BotID is unavailable.
+
 Use [TESTING.md](TESTING.md) for release checks and record actual results outside this runbook.
 
 ## Account ownership and handoff

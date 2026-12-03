@@ -22,9 +22,10 @@ type CartLineItemProps = {
 export function CartLineItem({ line, compact = false }: CartLineItemProps) {
   const updateQuantity = useCartStore((state) => state.updateQuantity);
   const removeLine = useCartStore((state) => state.removeLine);
-  const { availableQty, failed } = useCartStock(line.variantId);
+  const { availableQty, lineLimit, failed } = useCartStock(line.variantId);
   const [adjusted, setAdjusted] = useState(false);
-  const maxQuantity = Math.min(availableQty ?? 0, MAX_CART_LINE_QUANTITY);
+  const maxQuantity = Math.min(availableQty ?? 0, lineLimit ?? MAX_CART_LINE_QUANTITY);
+  const limitedByOrderCap = lineLimit !== null && availableQty !== null && lineLimit < availableQty;
 
   useEffect(() => {
     // Keep sold-out lines removable instead of writing zero into the positive-quantity cart contract.
@@ -115,7 +116,9 @@ export function CartLineItem({ line, compact = false }: CartLineItemProps) {
                 ? "Checking stock availability."
                 : availableQty === 0
                   ? "Out of stock. Remove this item to continue."
-                  : `Maximum available: ${maxQuantity}. Quantity adjusted.`}
+                  : limitedByOrderCap
+                    ? `Limit ${maxQuantity} per order. Quantity adjusted.`
+                    : `Maximum available: ${maxQuantity}. Quantity adjusted.`}
           </p>
         ) : null}
       </div>

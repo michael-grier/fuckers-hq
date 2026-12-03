@@ -38,6 +38,7 @@ const product: CatalogProduct = {
   images: [],
   minPriceCents: 8_900,
   maxPriceCents: 9_200,
+  maxLineQuantity: 10,
   totalInventoryQty: 10,
 };
 

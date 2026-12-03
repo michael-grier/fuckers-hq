@@ -16,7 +16,10 @@ import { checkoutSchema, pendingCheckoutMetadataSchema } from "@/lib/validators/
 
 import { CheckoutError } from "./errors";
 
-const pendingCheckoutLifetimeMs = 60 * 60 * 1000;
+// Unpaid checkouts hold stock for this long, so keep it short. Stripe rejects an `expires_at`
+// under 30 minutes from Session creation; the extra 5 minutes covers request latency and an
+// immediate retry that replays the persisted `expires_at`.
+const pendingCheckoutLifetimeMs = 35 * 60 * 1000;
 const provisioningReconcileDelayMs = 5 * 60 * 1000;
 
 export type CheckoutReservation = {

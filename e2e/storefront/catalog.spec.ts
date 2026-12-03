@@ -125,6 +125,23 @@ test.describe("product page @smoke", () => {
     await expect(page.getByRole("button", { name: "Add to cart" })).toBeEnabled();
   });
 
+  // Street Deck seeds 12 in stock, so only the 10-per-order deck limit can stop the count at 10.
+  test("stops the quantity at the per-order limit when stock allows more", async ({ page }) => {
+    await page.goto("/products/street-deck-825");
+    const increase = page.getByRole("button", { name: 'Increase quantity for 8.25"' });
+    const quantity = page.getByLabel('Quantity for 8.25"', { exact: true });
+    // A click landing before React hydrates is silently lost, so retry until the first one counts.
+    await expect(async () => {
+      await increase.click();
+      await expect(quantity).not.toHaveText("1", { timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    for (let clicks = 0; clicks < 20 && (await increase.isEnabled()); clicks++) {
+      await increase.click();
+    }
+    await expect(quantity).toHaveText("10");
+    await expect(increase).toBeDisabled();
+  });
+
   test("shows the count only for the selected low-stock variant", async ({ page }) => {
     await page.goto("/products/canvas-coach-jacket");
     await expect(page.getByText("Only 3 left")).not.toBeVisible();

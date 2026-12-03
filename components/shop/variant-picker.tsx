@@ -25,7 +25,10 @@ export function VariantPicker({ product }: VariantPickerProps) {
     [firstAvailableVariant, product.variants, variantId],
   );
   const imageUrl = product.images[0]?.url ?? null;
-  const maxQuantity = Math.max(1, Math.min(selectedVariant?.availableQty ?? 1, 99));
+  const maxQuantity = Math.max(
+    1,
+    Math.min(selectedVariant?.availableQty ?? 1, product.maxLineQuantity),
+  );
   const isUnavailable = !selectedVariant || selectedVariant.availableQty <= 0;
   const availabilityMessage = !selectedVariant
     ? null

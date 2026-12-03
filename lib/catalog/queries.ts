@@ -2,6 +2,7 @@ import "server-only";
 
 import { asc } from "drizzle-orm";
 
+import { getLineQuantityLimit } from "@/lib/cart/constants";
 import {
   getPopulatedProductSubcategories,
   type ProductSubcategory,
@@ -47,6 +48,8 @@ export type CatalogProduct = {
   minPriceCents: number | null;
   maxPriceCents: number | null;
   totalInventoryQty: number;
+  /** Most units of one variant a single checkout accepts; checkout enforces the same limit. */
+  maxLineQuantity: number;
 };
 
 export type CatalogPageResult = {
@@ -93,6 +96,7 @@ function toCatalogProduct(
       (total, variant) => total + variant.inventoryQty - variant.reservedQty,
       0,
     ),
+    maxLineQuantity: getLineQuantityLimit(row.shippingProfile),
   };
 }
 

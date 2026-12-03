@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type Stripe from "stripe";
 
+import { readBotVerdict } from "@/lib/checkout/bot-protection";
 import { isCompletedPaidCheckout } from "@/lib/checkout/completion";
 import {
   buildStripeSessionParams,
@@ -96,6 +97,14 @@ describe("checkout completion", () => {
   });
 });
 
+describe("checkout bot verdict", () => {
+  test("treats a missing BotID verdict as a failure, not a pass", () => {
+    expect(readBotVerdict({ isBot: true })).toBe(true);
+    expect(readBotVerdict({ isBot: false })).toBe(false);
+    expect(() => readBotVerdict({ isBot: undefined })).toThrow("BotID returned no verdict.");
+  });
+});
+
 describe("checkout error reporting boundary", () => {
   test("reports only unexpected and internal failures", async () => {
     const reportedErrors: unknown[] = [];
@@ -157,6 +166,30 @@ describe("checkout item resolution", () => {
         [{ ...activeVariant, reservedQty: 2 }],
       ),
     ).toThrow("only has 1 available");
+  });
+
+  test("caps parcel quantities per line and per checkout, but not letter-mail lines", () => {
+    const stocked = { ...activeVariant, inventoryQty: 500 };
+
+    expect(() => resolveCheckoutLines([{ variantId, quantity: 11 }], [stocked])).toThrow(
+      "limited to 10 per order",
+    );
+    expect(() =>
+      resolveCheckoutLines(
+        ["deck-a", "deck-b", "hoodie"].map((id) => ({ variantId: id, quantity: 9 })),
+        [
+          { ...stocked, id: "deck-a" },
+          { ...stocked, id: "deck-b" },
+          { ...stocked, id: "hoodie", shippingProfile: "softgood" },
+        ],
+      ),
+    ).toThrow("limited to 25 decks, apparel, and parts");
+
+    const [stickers] = resolveCheckoutLines(
+      [{ variantId, quantity: 99 }],
+      [{ ...stocked, shippingProfile: "flat" }],
+    );
+    expect(stickers.quantity).toBe(99);
   });
 
   test("rejects unknown and inactive variants", () => {
@@ -320,7 +353,7 @@ describe("hosted checkout orchestration", () => {
           { variantId, quantity: 1 },
         ],
         fulfillmentMethod: "shipping",
-        expiresAt: new Date("2026-07-10T13:00:00.000Z"),
+        expiresAt: new Date("2026-07-10T12:35:00.000Z"),
         nextReconcileAt: new Date("2026-07-10T12:05:00.000Z"),
       },
     ]);
@@ -331,7 +364,7 @@ describe("hosted checkout orchestration", () => {
     });
     expect(sessionParams?.client_reference_id).toBe("reservation_abcDEF123456");
     expect(sessionParams?.after_expiration).toEqual({ recovery: { enabled: false } });
-    expect(sessionParams?.expires_at).toBe(1783688400);
+    expect(sessionParams?.expires_at).toBe(1783686900);
     expect(sessionParams?.line_items?.[0]).toMatchObject({
       quantity: 2,
       price_data: { unit_amount: 8900 },

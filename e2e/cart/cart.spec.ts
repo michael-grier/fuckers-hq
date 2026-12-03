@@ -51,7 +51,7 @@ test.describe("cart @smoke", () => {
     });
     await page.route("**/api/cart/stock?*", async (route) => {
       await stockReady;
-      await route.fulfill({ json: { availableQty: 12 } });
+      await route.fulfill({ json: { availableQty: 12, lineLimit: 10 } });
     });
     try {
       await addStreetDeckToCart(page);
@@ -67,7 +67,8 @@ test.describe("cart @smoke", () => {
     }
   });
 
-  test("both cart views clamp typed quantities and disable plus at current stock", async ({
+  // Street Deck seeds 12 in stock, so the 10-per-order deck limit is what binds here.
+  test("both cart views clamp typed quantities and disable plus at the per-order limit", async ({
     page,
   }) => {
     await addStreetDeckToCart(page);
@@ -75,14 +76,14 @@ test.describe("cart @smoke", () => {
     const input = dialog.getByRole("spinbutton");
     await expect(input).toBeEnabled();
     const max = Number(await input.getAttribute("max"));
-    expect(max).toBe(12);
+    expect(max).toBe(10);
     await input.fill(String(max - 1));
     await dialog.getByRole("button", { name: /Increase quantity/ }).click();
     await expect(input).toHaveValue(String(max));
     await expect(dialog.getByRole("button", { name: /Increase quantity/ })).toBeDisabled();
     await input.fill(String(max + 20));
     await expect(input).toHaveValue(String(max));
-    await expect(dialog.getByRole("status")).toContainText(`Maximum available: ${max}`);
+    await expect(dialog.getByRole("status")).toContainText(`Limit ${max} per order`);
     await dialog.getByRole("link", { name: "View cart" }).click();
     await expect(dialog).toBeHidden();
     const main = page.getByRole("main");
@@ -91,7 +92,7 @@ test.describe("cart @smoke", () => {
     await expect(main.getByRole("button", { name: /Increase quantity/ })).toBeDisabled();
     await cartInput.fill(String(max + 20));
     await expect(cartInput).toHaveValue(String(max));
-    await expect(main.getByRole("status")).toContainText(`Maximum available: ${max}`);
+    await expect(main.getByRole("status")).toContainText(`Limit ${max} per order`);
     await main.getByRole("button", { name: /Decrease quantity/ }).click();
     await expect(cartInput).toHaveValue(String(max - 1));
     await expect(main.getByRole("button", { name: /Increase quantity/ })).toBeEnabled();
@@ -106,14 +107,14 @@ test.describe("cart @smoke", () => {
     await expect(page.getByRole("dialog").getByRole("spinbutton")).toBeEnabled();
     await page.getByRole("dialog").getByRole("spinbutton").fill("5");
     await page.route("**/api/cart/stock?*", (route) =>
-      route.fulfill({ json: { availableQty: 2 } }),
+      route.fulfill({ json: { availableQty: 2, lineLimit: 10 } }),
     );
     await page.goto("/cart");
     const main = page.getByRole("main");
     await expect(main.getByRole("spinbutton")).toHaveValue("2");
     await expect(main.getByRole("status")).toContainText("Maximum available: 2");
     await page.route("**/api/cart/stock?*", (route) =>
-      route.fulfill({ json: { availableQty: 10 } }),
+      route.fulfill({ json: { availableQty: 10, lineLimit: 10 } }),
     );
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(main.getByRole("spinbutton")).toHaveAttribute("max", "10");
@@ -121,7 +122,7 @@ test.describe("cart @smoke", () => {
     await expect(main.getByRole("status")).toBeHidden();
     await expect(main.getByRole("button", { name: /Increase quantity/ })).toBeEnabled();
     await page.route("**/api/cart/stock?*", (route) =>
-      route.fulfill({ json: { availableQty: 1 } }),
+      route.fulfill({ json: { availableQty: 1, lineLimit: 10 } }),
     );
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(main.getByRole("spinbutton")).toHaveAttribute("max", "1");
@@ -129,7 +130,7 @@ test.describe("cart @smoke", () => {
     await expect(main.getByRole("status")).toContainText("Maximum available: 1");
     await expect(main.getByRole("button", { name: /Increase quantity/ })).toBeDisabled();
     await page.route("**/api/cart/stock?*", (route) =>
-      route.fulfill({ json: { availableQty: 0 } }),
+      route.fulfill({ json: { availableQty: 0, lineLimit: 10 } }),
     );
     await page.reload();
     await expect(main.getByRole("spinbutton")).toBeDisabled();

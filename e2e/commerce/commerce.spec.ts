@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { and, asc, eq } from "drizzle-orm";
 
+import { MAX_PARCEL_LINE_QUANTITY } from "@/lib/cart/constants";
 import { getDb } from "@/lib/db/client";
 import { orderEmailDeliveries, orders } from "@/lib/db/schema";
 
@@ -224,6 +225,24 @@ test.describe("checkout boundary @commerce", () => {
       },
     });
     expect(response.status()).toBe(400);
+  });
+
+  test("a deck line above the per-order limit is refused before any stock is held", async ({
+    page,
+  }) => {
+    // Street Deck seeds 12 in stock, so only the per-order limit can refuse 11 of them.
+    await addToCartFromPdp(page, "street-deck-825");
+    const variantId = await readCartVariantId(page);
+    const response = await resilientPost(page.request, "/api/checkout", {
+      data: {
+        requestId: crypto.randomUUID(),
+        items: [{ variantId, quantity: MAX_PARCEL_LINE_QUANTITY + 1 }],
+      },
+    });
+    expect(response.status()).toBe(400);
+    expect((await response.json()).error).toContain(
+      `limited to ${MAX_PARCEL_LINE_QUANTITY} per order`,
+    );
   });
 
   test("delivery checkout rejects a missing acknowledgement and a subtotal below $30", async ({
