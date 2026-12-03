@@ -3,7 +3,13 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import { getDb } from "@/lib/db/client";
-import { orderEmailDeliveries, orderItems, orders, productVariants } from "@/lib/db/schema";
+import {
+  orderEmailDeliveries,
+  orderItems,
+  orderShippingPaymentRequests,
+  orders,
+  productVariants,
+} from "@/lib/db/schema";
 import { makeOrderEmailIdempotencyKey } from "@/lib/email/order-email-delivery";
 import {
   assertInventoryDecremented,
@@ -12,7 +18,10 @@ import {
 import type { OrderFulfillmentRepository } from "@/lib/orders/order-fulfillment";
 import { orderFulfillmentTransitionRules } from "@/lib/orders/order-fulfillment";
 import { returnOrderItemsToStock } from "@/lib/orders/order-inventory-repository";
-import { isOrderFulfillmentEligible } from "@/lib/orders/payment-lifecycle";
+import {
+  canShipAfterShippingPayments,
+  isOrderFulfillmentEligible,
+} from "@/lib/orders/payment-lifecycle";
 import type { InventoryExceptionRepository } from "@/lib/orders/resolve-inventory-exception";
 import type { OrderInventoryReturnRepository } from "@/lib/orders/return-order-inventory";
 
@@ -37,6 +46,36 @@ export const adminOrderRepository: OrderFulfillmentRepository &
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtext(${order.stripePaymentIntentId}))`,
         );
+      }
+
+      if (transition === "ship") {
+        // A converted delivery order ships on its supplemental payment. Recheck every generation
+        // under the order lock rather than trusting delivery_review_status alone, which webhooks
+        // handled before this check could set from a single generation.
+        const [locked] = await tx
+          .select({
+            fulfillmentMethod: orders.fulfillmentMethod,
+            deliveryReviewStatus: orders.deliveryReviewStatus,
+          })
+          .from(orders)
+          .where(eq(orders.id, orderId))
+          .for("update");
+
+        if (locked?.fulfillmentMethod === "shipping" && locked.deliveryReviewStatus) {
+          const requests = await tx
+            .select({
+              generation: orderShippingPaymentRequests.generation,
+              status: orderShippingPaymentRequests.status,
+              refundStatus: orderShippingPaymentRequests.refundStatus,
+              disputeStatus: orderShippingPaymentRequests.disputeStatus,
+            })
+            .from(orderShippingPaymentRequests)
+            .where(eq(orderShippingPaymentRequests.orderId, orderId));
+
+          if (!canShipAfterShippingPayments(requests)) {
+            return false;
+          }
+        }
       }
 
       const updatedOrders = await tx
