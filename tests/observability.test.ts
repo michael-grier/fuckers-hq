@@ -4,6 +4,7 @@ import {
   createTransport,
   defaultStackParser,
   linkedErrorsIntegration,
+  requestDataIntegration,
   Scope,
 } from "@sentry/bun";
 import { DrizzleQueryError } from "drizzle-orm/errors";
@@ -85,12 +86,13 @@ describe("sentry data collection", () => {
 });
 
 describe("sentry event scrubbing", () => {
-  test("a failed order insert reaches Sentry without the customer's email or address", async () => {
+  test("a failed order write reaches Sentry without the customer's email or address", async () => {
     const envelopes: string[] = [];
     const client = new BunClient({
       dsn: "https://public@o0.ingest.sentry.io/0",
       stackParser: defaultStackParser,
-      integrations: [linkedErrorsIntegration()],
+      integrations: [linkedErrorsIntegration(), requestDataIntegration()],
+      dataCollection: sentryDataCollection,
       beforeSend: scrubSentryEvent,
       transport: (options) =>
         createTransport(options, async (request) => {
@@ -105,11 +107,20 @@ describe("sentry event scrubbing", () => {
     const scope = new Scope();
     scope.setClient(client);
     client.init();
+    // A server action posted from an admin order search carries the search in its Referer.
+    const searchUrl = "https://shop.test/admin/orders?q=jane.doe@example.com";
+    scope.setSDKProcessingMetadata({
+      normalizedRequest: {
+        url: searchUrl,
+        query_string: "q=jane.doe@example.com",
+        headers: { referer: searchUrl },
+      },
+    });
 
     const error = new DrizzleQueryError(
       'insert into "orders" ("email", "shipping_address") values ($1, $2)',
       ["jane.doe@example.com", '{"line1":"123 Main St"}'],
-      new Error("Customer jane.doe@example.com could not be saved."),
+      new Error("Customer jane.doe@example.com (alias jane.o'doe@example.com) could not be saved."),
     );
     // Next.js logs the error before Sentry captures it, so it also arrives as a console breadcrumb.
     scope.addBreadcrumb({
@@ -122,7 +133,8 @@ describe("sentry event scrubbing", () => {
 
     const sent = envelopes.join("\n");
     expect(sent).toContain("Failed query: insert into");
-    expect(sent).not.toContain("jane.doe@example.com");
+    expect(sent).not.toContain("jane.doe");
+    expect(sent).not.toContain("jane.o");
     expect(sent).not.toContain("123 Main St");
   });
 });

@@ -3,6 +3,9 @@ import type * as Sentry from "@sentry/nextjs";
 // Header names that can carry a client IP or user identity, matched as substrings. The SDK's
 // built-in filter for keys, tokens, and other secrets still applies.
 const identifyingKeys = { deny: ["forwarded", "-ip", "remote-", "via", "-user"] };
+// Request headers add `referer`, which repeats the page URL, search text included, on every
+// server action posted from that page.
+const identifyingRequestKeys = { deny: [...identifyingKeys.deny, "referer"] };
 
 // Query parameters are allowlisted because a search box puts whatever an operator types into the
 // URL, and admin order search takes customer emails and names. Only the catalog and admin filter
@@ -20,7 +23,7 @@ const filterQueryKeys = {
 export const sentryDataCollection = {
   userInfo: false,
   cookies: false,
-  httpHeaders: { request: identifyingKeys, response: identifyingKeys },
+  httpHeaders: { request: identifyingRequestKeys, response: identifyingKeys },
   httpBodies: [],
   urlQueryParams: filterQueryKeys,
   genAI: { inputs: false, outputs: false },
@@ -40,7 +43,7 @@ export function sentryEnvironment(vercelEnv: string | undefined): string | undef
 
 // Drizzle appends every bound parameter to a failed query's message, after a `params:` line.
 const drizzleQueryParams = /\nparams: [\s\S]*$/;
-const emailAddress = /[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+\.[a-z]{2,}/gi;
+const emailAddress = /[^\s@<>"(),;:]+@[^\s@<>"'(),;:]+\.[a-z]{2,}/gi;
 
 function scrubErrorText(text: string): string {
   return text.replace(drizzleQueryParams, "\nparams: [redacted]").replace(emailAddress, "[email]");
