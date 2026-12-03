@@ -419,6 +419,50 @@ describe.skipIf(!unpooledTestDatabaseUrl)("delivery review with real Postgres", 
     });
   });
 
+  test("a won dispute on a late duplicate does not clear a refunded conversion", async () => {
+    const first = await prepareLinkedRequest();
+    await shippingPayments.closeShippingPayment(
+      { requestId: first.id, generation: first.generation, stripeSessionId: "cs_test_shipping_1" },
+      "expired",
+    );
+    const second = await prepareLinkedRequest("2");
+    await shippingPayments.recordPaidShippingPayment({
+      ...paidShippingPayment(second.id, second.generation, "converting"),
+      stripeSessionId: "cs_test_shipping_2",
+    });
+    expect(await findOrder()).toMatchObject({
+      fulfillmentMethod: "shipping",
+      deliveryReviewStatus: "shipping_payment_received",
+    });
+    await shippingPayments.recordPaidShippingPayment(
+      paidShippingPayment(first.id, first.generation, "late"),
+    );
+
+    await payments.recordPaymentLifecycleUpdate({
+      stripeEventId: "evt_converting_refund",
+      stripePaymentIntentId: "pi_test_shipping_converting",
+      kind: "refund",
+      refundedCents: 2100,
+      currency: "cad",
+      disputeStatus: null,
+      occurredAt: new Date("2026-09-01T12:30:00.000Z"),
+    });
+    await payments.recordPaymentLifecycleUpdate({
+      stripeEventId: "evt_late_dispute_won",
+      stripePaymentIntentId: "pi_test_shipping_late",
+      kind: "dispute",
+      refundedCents: null,
+      currency: null,
+      disputeStatus: "won",
+      occurredAt: new Date("2026-09-01T12:40:00.000Z"),
+    });
+
+    expect(await findOrder()).toMatchObject({
+      fulfillmentMethod: "shipping",
+      deliveryReviewStatus: "shipping_payment_exception",
+    });
+  });
+
   async function prepareLinkedRequest(suffix = "1") {
     const request = await deliveryReview.prepareShippingPayment(
       orderId,

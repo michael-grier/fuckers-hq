@@ -1,4 +1,4 @@
-import type { Order } from "@/lib/db/schema";
+import type { Order, OrderShippingPaymentRequest } from "@/lib/db/schema";
 
 export type RefundStatus = Order["refundStatus"];
 export type DisputeStatus = Order["disputeStatus"];
@@ -98,6 +98,29 @@ export function isOrderFulfillmentEligible(
     (order.status === "paid" || order.status === "delivery_scheduled") &&
     order.refundStatus !== "full" &&
     (order.disputeStatus === "none" || order.disputeStatus === "won")
+  );
+}
+
+/**
+ * Whether a delivery order converted to shipping may still ship, judged from every supplemental
+ * shipping-payment request it has. Only the newest generation can have converted the order (no
+ * generation is created once it ships), so that payment must be unrefunded with no open or lost
+ * dispute. An older generation paid late is a duplicate charge and keeps the order in review until
+ * it is fully refunded.
+ */
+export function canShipAfterShippingPayments(
+  requests: Pick<
+    OrderShippingPaymentRequest,
+    "generation" | "status" | "refundStatus" | "disputeStatus"
+  >[],
+): boolean {
+  const [newest, ...older] = requests.toSorted((left, right) => right.generation - left.generation);
+
+  return (
+    newest?.status === "paid" &&
+    newest.refundStatus === "none" &&
+    (newest.disputeStatus === "none" || newest.disputeStatus === "won") &&
+    older.every((request) => request.status !== "paid" || request.refundStatus === "full")
   );
 }
 

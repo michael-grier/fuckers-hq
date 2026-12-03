@@ -13,6 +13,7 @@ import {
 import { makeRefundEmailIdempotencyKey } from "@/lib/email/order-email-delivery";
 import { returnOrderItemsToStock } from "@/lib/orders/order-inventory-repository";
 import {
+  canShipAfterShippingPayments,
   derivePaymentLifecycleState,
   type PaymentLifecycleUpdate,
   type PaymentLifecycleWriter,
@@ -50,6 +51,16 @@ export function createPaymentLifecycleRepository(database: Database): PaymentLif
             throw new Error("Recorded shipping payment is missing its total.");
           }
 
+          // Lock the order before its request rows, the order every shipping-payment writer uses.
+          const [shippingOrder] = await tx
+            .select({
+              fulfillmentMethod: orders.fulfillmentMethod,
+              deliveryReviewStatus: orders.deliveryReviewStatus,
+            })
+            .from(orders)
+            .where(eq(orders.id, shippingPayment.orderId))
+            .for("update");
+
           const events = await tx
             .select()
             .from(stripePaymentEvents)
@@ -76,15 +87,20 @@ export function createPaymentLifecycleRepository(database: Database): PaymentLif
               .where(eq(orderShippingPaymentRequests.id, shippingPayment.id));
           }
 
-          const shippingIsEligible =
-            state.refundStatus === "none" &&
-            (state.disputeStatus === "none" || state.disputeStatus === "won");
-          const shippingOrder = await tx.query.orders.findFirst({
-            columns: { fulfillmentMethod: true, deliveryReviewStatus: true },
-            where: (orders, { eq }) => eq(orders.id, shippingPayment.orderId),
-          });
+          // Judge the order from every generation, not just the one this event names: a dispute won
+          // on a late duplicate must not clear the exception a refunded converting payment raised.
+          const requests = await tx
+            .select({
+              generation: orderShippingPaymentRequests.generation,
+              status: orderShippingPaymentRequests.status,
+              refundStatus: orderShippingPaymentRequests.refundStatus,
+              disputeStatus: orderShippingPaymentRequests.disputeStatus,
+            })
+            .from(orderShippingPaymentRequests)
+            .where(eq(orderShippingPaymentRequests.orderId, shippingPayment.orderId));
           const nextReviewStatus =
-            shippingIsEligible && shippingOrder?.fulfillmentMethod === "shipping"
+            shippingOrder?.fulfillmentMethod === "shipping" &&
+            canShipAfterShippingPayments(requests)
               ? "shipping_payment_received"
               : "shipping_payment_exception";
           const orderStateChanged = shippingOrder?.deliveryReviewStatus !== nextReviewStatus;
